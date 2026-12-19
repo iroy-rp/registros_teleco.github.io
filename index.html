@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <!-- Hace que la app se adapte bien al ancho de la pantalla del celular -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2f5597">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>GPON Registro y Consulta</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <style>
+    input:disabled, select:disabled {
+      background: #e5e7eb;
+      color: #6b7280;
+      cursor: not-allowed;
+    }
+
+    /* Estilos generales de la página y fondo */
+    body { font-family: system-ui, Arial, sans-serif; margin: 0; background: #f3f4f6; color: #111827; }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 16px; }
+
+    /* Pestañas superiores (Registrar / Buscar ID) */
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab { flex: 1; padding: 12px; border: 0; border-radius: 10px; font-weight: 700; background: #e5e7eb; cursor: pointer; }
+    .tab.active { background: #2f5597; color: #fff; }
+
+    /* Tarjetas contenedoras y campos del formulario */
+    .card { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.06); margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-top: 10px; margin-bottom: 4px; }
+    input, select { width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 16px; }
+
+    /* Botones principales y estados deshabilitados */
+    .btn { width: 100%; margin-top: 14px; padding: 13px; border: 0; border-radius: 10px; background: #1e40af; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .btn:disabled { opacity: .6; }
+
+    /* Mensajes de éxito/error y tarjetas de resultados de búsqueda */
+    .msg { margin-top: 12px; padding: 10px; border-radius: 8px; font-size: 14px; display: none; }
+    .ok { background: #dcfce7; color: #166534; display: block; }
+    .err { background: #fee2e2; color: #991b1b; display: block; }
+    .item { border-top: 1px solid #e5e7eb; padding-top: 10px; margin-top: 10px; font-size: 14px; }
+    .item div { margin: 3px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Barra de pestañas para cambiar entre alta y consulta -->
+    <div class="tabs">
+      <button id="tReg" class="tab active" onclick="showTab('reg')">Registrar</button>
+      <button id="tBus" class="tab" onclick="showTab('bus')">Buscar ID</button>
+    </div>
+
+    <!-- Sección 1: Formulario para agregar un nuevo registro -->
+    <div id="secReg" class="card">
+      <h3 style="margin:0 0 6px;">Nuevo registro</h3>
+
+      <!-- Fecha (opcional: si se deja vacía, se guarda la fecha de hoy) -->
+      <label>Fecha (opcional, por defecto hoy)</label>
+      <input id="dFCita" type="text" inputmode="numeric" placeholder="Ej. 19/12/26">
+
+      <!-- Campo de técnico con sugerencias rápidas (datalist) pero editable -->
+      <label>Nombre / Técnico</label>
+      <input id="tecnico" list="tecnicosList" placeholder="Escribe o elige técnico">
+      <datalist id="tecnicosList">
+        <option value="GUSTAVO ROBLES PORTILLO">
+      </datalist>
+
+      <!-- ID de contrato a guardar -->
+      <label>ID de Contrato</label>
+      <input id="idContrato" type="text" inputmode="numeric" placeholder="Ej. 2494224926">
+
+      <!-- Número de serie -->
+      <label>Numero de serie</label>
+      <input id="idSerie" type="text" inputmode="text" placeholder="Ej. HWTC37B87CB6">
+
+      <!-- Dispara la función guardar() -->
+      <button id="btnSave" class="btn" onclick="guardar()">Guardar en hoja</button>
+      <!-- Aquí se muestra la respuesta de éxito o error -->
+      <div id="msgReg" class="msg"></div>
+    </div>
+
+    <!-- Sección 2: Buscador por ID de Contrato -->
+    <div id="secBus" class="card" style="display:none;">
+      <h3 style="margin:0 0 6px;">Buscar por ID de Contrato</h3>
+      <input id="qId" type="text" inputmode="numeric" placeholder="Ej. 2494224926">
+      <!-- Dispara la función buscar() -->
+      <button id="btnSearch" class="btn" onclick="buscar()">Buscar</button>
+      <!-- Contenedor donde se pintan las coincidencias -->
+      <div id="resBus"></div>
+    </div>
+  </div>
+
+  <script>
+    // Cambia aquí por tu URL /exec publicada con doPost(e)
+    const API_URL = "https://script.google.com/macros/s/AKfycbzc15XNEYE0gkFw_xZEaB1hC91Otj3Mq3xZf0fnPEiwfyTrJsxwn9LNIMOQWYZXeYEmiA/exec";
+
+    // Alterna qué tarjeta es visible y marca la pestaña activa
+    function showTab(tab) {
+      const isReg = tab === 'reg';
+      document.getElementById('secReg').style.display = isReg ? 'block' : 'none';
+      document.getElementById('secBus').style.display = isReg ? 'none' : 'block';
+      document.getElementById('tReg').classList.toggle('active', isReg);
+      document.getElementById('tBus').classList.toggle('active', !isReg);
+    }
+
+    // Puente genérico hacia doPost(e) en Código.gs (sin secretos en el frontend)
+    async function apiPost(action, data) {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, data })
+      });
+      if (!res.ok) {
+        throw new Error('Error HTTP ' + res.status);
+      }
+      return await res.json();
+    }
+
+    // Lee los inputs y envía el nuevo registro a registrarContrato() vía doPost
+    async function guardar() {
+      const btn = document.getElementById('btnSave');
+      const msg = document.getElementById('msgReg');
+      msg.className = 'msg';
+
+      const payload = {
+        tecnico: document.getElementById('tecnico').value.trim(),
+        idContrato: document.getElementById('idContrato').value.trim(),
+        idSerie: document.getElementById('idSerie').value.trim(),
+        dFCita: document.getElementById('dFCita').value.trim()
+      };
+
+      btn.disabled = true;
+      try {
+        const res = await apiPost('registrar', payload);
+        msg.textContent = res.msg || (res.ok ? 'Guardado.' : 'No se pudo guardar.');
+        msg.className = 'msg ' + (res.ok ? 'ok' : 'err');
+        if (res.ok) {
+          document.getElementById('idContrato').value = '';
+          document.getElementById('idSerie').value = '';
+          document.getElementById('dFCita').value = '';
+        }
+      } catch (err) {
+        msg.textContent = 'Error: ' + err.message;
+        msg.className = 'msg err';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // Consulta coincidencias en la hoja mediante buscarPorId() vía doPost
+    async function buscar() {
+      const btn = document.getElementById('btnSearch');
+      const box = document.getElementById('resBus');
+      const q = document.getElementById('qId').value.trim();
+
+      btn.disabled = true;
+      box.innerHTML = '<p style="font-size:14px;color:#6b7280;">Buscando...</p>';
+
+      try {
+        const out = await apiPost('buscar', { q });
+        const rows = Array.isArray(out.rows) ? out.rows : [];
+        if (!rows.length) {
+          box.innerHTML = '<p style="font-size:14px;color:#6b7280;">Sin coincidencias.</p>';
+          return;
+        }
+        box.innerHTML = rows.map(r => `
+          <div class="item">
+            <div><b>Numero de Fila:</b> ${r['Id Contrato'] || ''} (Línea ${r['Num Linea'] || ''})</div>
+            <div><b>ID Contrato:</b> ${r['Id Contrato'] || ''}  ${r['TENTATIVO'] || ''}</div>
+            <div><b>Técnico:</b> ${r['TECNICO'] || ''}</div>
+            <div><b>Estado:</b> ${r['Estado'] || ''} ·· <b>Serie:</b> ${r['Número de serie'] || ''} </div>
+            <div><b>Fecha:</b> ${r['Fecha'] || ''}</div>
+          </div>
+        `).join('');
+      } catch (err) {
+        box.innerHTML = '<p style="color:#991b1b;">Error: ' + err.message + '</p>';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // Registro del Service Worker para comportamiento PWA en GitHub Pages
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
